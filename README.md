@@ -29,10 +29,10 @@
 | 入力欄・チェックボックス・選択肢 | いま入っている値を残す（パスワードとファイルの欄は残さない） |
 | 同じオリジンの`<iframe>` | 中身を`srcdoc`に入れる |
 | Shadow DOM（閉じたものを含む） | `<template shadowrootmode>`で書き出す |
-| `<script>`、`onclick`などの属性、`preload`などの`<link>` | 外す |
+| `<script>`、`onclick`などの属性、`javascript:`のURL、`preload`などの`<link>` | 外す |
 | リンク、動画・音声、別のオリジンの`<iframe>` | 埋め込まず、絶対URLにする |
 
-JSを外すため、保存したファイルは「見た目の記録」です。タブの切り替えやメニューの開閉などは動きません。
+JSを外し、さらに`<head>`の先頭にスクリプトを止めるCSP（`script-src 'none'`）を入れるため、保存したファイルは「見た目の記録」です。タブの切り替えやメニューの開閉などは動きません。
 
 ## しくみ
 
@@ -43,10 +43,12 @@ JSを外すため、保存したファイルは「見た目の記録」です。
 
 | ファイル | 役割 |
 | --- | --- |
-| `background.js` | アイコンが押されたら`save.js`を差し込む。素材を取ってくる |
+| `background.js` | アイコンが押されたら`sanitize.js`と`save.js`を差し込む。素材を取ってくる |
+| `sanitize.js` | 保存したファイルでスクリプトが動かないようにする、文字列の処理（CSPの値、`</style`のエスケープ、`javascript:`のURLの見分け） |
 | `save.js` | DOMとCSSの書き出し、素材の埋め込み、進み具合の表示、保存 |
 | `icons/` | アイコン |
-| `scripts/check.sh` | `manifest.json`の形式とJSの構文の検査 |
+| `scripts/check.sh` | `manifest.json`の形式とJSの構文の検査、`tests/`のテストの実行 |
+| `tests/` | `sanitize.js`のテスト（Nodeの`node:test`） |
 
 ## 権限
 
