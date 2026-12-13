@@ -1,4 +1,4 @@
-// ツールバーのアイコン（または Alt+Shift+H）で、ページに save.js を差し込む。
+// ツールバーのアイコン（または Alt+Shift+H）で、ページに sanitize.js と save.js を差し込む。
 // 画像・CSS・フォントの取得はここで行う。拡張機能の側から取ると、
 // 別のドメインにある素材も CORS に止められずに取れるため。
 
@@ -7,7 +7,7 @@ const MAX_BYTES = 30 * 1024 * 1024; // 1つの素材の上限。超えたもの�
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id == null) return;
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["save.js"] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["sanitize.js", "save.js"] });
   } catch (err) {
     // chrome:// のページなど、拡張機能が入れないページ
     console.warn(err);

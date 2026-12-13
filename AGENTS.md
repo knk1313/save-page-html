@@ -15,7 +15,7 @@
 
 | 用途 | コマンド | 場所 |
 | --- | --- | --- |
-| 検査（manifest.json の形式と JS の構文） | `bash scripts/check.sh` | リポジトリのルート |
+| 検査（manifest.json の形式、JS の構文、`tests/`のテスト） | `bash scripts/check.sh` | リポジトリのルート |
 | 動かす | `chrome://extensions` で「パッケージ化されていない拡張機能を読み込む」からこのフォルダを選ぶ。変更後は ↻ で再読み込みする | Chrome |
 
 依存のインストールとビルドはない（素の JavaScript をそのまま読み込む）。

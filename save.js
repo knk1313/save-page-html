@@ -11,6 +11,9 @@
   if (window.__savePageHtml) return; // 保存中にもう一度押されたときは何もしない
   window.__savePageHtml = true;
 
+  // sanitize.js（background.js が先に差し込む）
+  const { CSP, escapeStyleText, isScriptUrl, isScriptAttribute } = globalThis.savePageHtmlSanitize;
+
   const TOAST_TAG = "save-page-html-toast";
   const CONCURRENCY = 6; // 同時に取る素材の数
   const MAX_IMPORT_DEPTH = 5;
@@ -313,13 +316,17 @@
     const root = cloneNode(doc.documentElement, ctx);
 
     let head = root.querySelector(":scope > head");
-    if (!head) {
-      head = out.createElement("head");
-      root.prepend(head);
-    }
+    if (!head) head = out.createElement("head");
+    // <head> の前に要素や文字があると、開いたときに <head> が <body> の中として読まれ、下の CSP が効かない
+    root.prepend(head);
     const charset = out.createElement("meta");
     charset.setAttribute("charset", "utf-8");
     head.prepend(charset);
+    // <meta> の CSP は、それより後ろにしか効かない。外しきれなかったスクリプトも動かないよう、<head> の先頭に置く
+    const csp = out.createElement("meta");
+    csp.setAttribute("http-equiv", "Content-Security-Policy");
+    csp.setAttribute("content", CSP);
+    head.prepend(csp);
 
     // JS で作られた（adoptedStyleSheets の）CSS
     const adopted = adoptedStyle(doc.adoptedStyleSheets, ctx);
@@ -347,7 +354,7 @@
       if (live.hasAttribute("charset") || equiv === "content-type") return null;
       if (equiv === "refresh" || equiv === "content-security-policy") return null;
     }
-    if (tag === "template") return ctx.out.importNode(live, true);
+    if (tag === "template") return cloneTemplate(live, ctx);
     if (tag === "canvas") {
       const img = cloneCanvas(live, ctx);
       if (img) return img;
@@ -357,10 +364,9 @@
 
     // 写し先の文書には custom element の登録がないので、ページの JS は動かない
     const el = ctx.out.importNode(live, false);
-    for (const attr of [...el.attributes]) {
-      if (/^on/i.test(attr.name)) el.removeAttributeNode(attr);
-    }
     fixElement(live, el, ctx);
+    // fixElement で絶対 URL にした後に見る（javascript: の URL は絶対 URL にしてもそのまま残るため）
+    removeScriptAttributes(el);
 
     // Shadow DOM（閉じたものも chrome.dom で読める）
     const shadow = shadowRootOf(live);
@@ -383,7 +389,7 @@
       if (v != null) el.setAttribute(name, absolute(v, ctx.base) ?? v);
     };
     const inlineAttr = (name, url = live.getAttribute(name)) => {
-      if (!url || /^(data|#)/i.test(url)) return;
+      if (!url || /^(data|#)/i.test(url) || isScriptUrl(url)) return;
       later(inlineUrl(url, ctx.base), (v) => el.setAttribute(name, v));
     };
 
@@ -485,7 +491,7 @@
           const text = href ? await fetchResource(href, "text") : null;
           let css = text != null ? await processCssText(text, href) : null;
           if (css == null && sheet) css = await sheetToCss(sheet);
-          style.textContent = css ?? (href ? `@import url("${href}");` : "");
+          style.textContent = escapeStyleText(css ?? (href ? `@import url("${href}");` : ""));
         })()
       );
       return style;
@@ -503,11 +509,13 @@
         el.setAttribute("href", absolute(href, ctx.base) ?? href);
       }
     }
+    removeScriptAttributes(el);
     return el;
   }
 
   function cloneStyle(live, ctx) {
     const style = ctx.out.importNode(live, false);
+    removeScriptAttributes(style);
     // ふつうは中身の文字列を使う（CSSOM からの書き出しは欠けることがあるため。cloneLink を参照）。
     // CSS-in-JS が insertRule でルールを足していて、文字列より CSSOM のほうがルールが多いときだけ CSSOM を使う
     ctx.tasks.push(
@@ -516,10 +524,35 @@
         let css = null;
         if (live.sheet && hasRulesNotInText(live.sheet, text)) css = await sheetToCss(live.sheet);
         if (css == null) css = await processCssText(text, ctx.base);
-        style.textContent = css;
+        style.textContent = escapeStyleText(css);
       })()
     );
     return style;
+  }
+
+  // on* の属性と、値が javascript: の URL の属性（a・area の href、form の action、iframe の src、
+  // SVG の xlink:href や <set> の to など。どれを見るかは sanitize.js）を外す
+  function removeScriptAttributes(el) {
+    for (const attr of [...el.attributes]) {
+      if (isScriptAttribute(attr.name, attr.value)) el.removeAttributeNode(attr);
+    }
+  }
+
+  // ページの JS が innerHTML などで入れた <template shadowrootmode> は、いまのページでは中身を表示しない、ただの
+  // <template> である。属性を残すと、保存したファイルを開いたときに Shadow DOM として展開され、写し取りで on* などを
+  // 外していない中身が動く。ページでの見た目に合わせ、ただの <template> として残す（中身は開いても動かない）
+  function cloneTemplate(live, ctx) {
+    const el = ctx.out.importNode(live, true);
+    for (const name of ["shadowrootmode", "shadowroot"]) el.removeAttribute(name);
+    removeScriptAttributes(el);
+    escapeTemplateStyles(el.content);
+    return el;
+  }
+
+  // JS で中身を書いた <style> が </style></template> を含むと、<template> の外へ抜け出せるので、ここでもエスケープする
+  function escapeTemplateStyles(fragment) {
+    for (const style of fragment.querySelectorAll("style")) style.textContent = escapeStyleText(style.textContent);
+    for (const template of fragment.querySelectorAll("template")) escapeTemplateStyles(template.content);
   }
 
   function hasRulesNotInText(sheet, text) {
@@ -577,7 +610,7 @@
     const style = ctx.out.createElement("style");
     ctx.tasks.push(
       Promise.all([...sheets].map((s) => sheetToCss(s))).then((list) => {
-        style.textContent = list.filter(Boolean).join("\n");
+        style.textContent = escapeStyleText(list.filter(Boolean).join("\n"));
       })
     );
     return style;
