@@ -1,6 +1,7 @@
 // ツールバーのアイコン（または Alt+Shift+H）で、ページに sanitize.js と save.js を差し込む。
 // 画像・CSS・フォントの取得はここで行う。拡張機能の側から取ると、
 // 別のドメインにある素材も CORS に止められずに取れるため。
+// Cookie は付けない。ページが書いた任意の URL へ、利用者の Cookie 付きのリクエストを送らないため。
 
 const MAX_BYTES = 30 * 1024 * 1024; // 1つの素材の上限。超えたものは埋め込まず、URL のまま残す
 
@@ -27,7 +28,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // as が "text" なら文字列（CSS）、"data" なら data: URL を返す
 async function fetchResource(url, as) {
   if (!/^https?:/i.test(url)) throw new Error(`取れない URL: ${url}`);
-  const res = await fetch(url, { credentials: "include", cache: "force-cache" });
+  const res = await fetch(url, { credentials: "omit", cache: "force-cache" });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
   if (Number(res.headers.get("content-length")) > MAX_BYTES) throw new Error(`大きすぎる: ${url}`);
   if (as === "text") return await res.text();
