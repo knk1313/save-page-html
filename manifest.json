@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Save Page as HTML",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "開いているページを、CSSや画像、フォントを埋め込んだ1つのHTMLファイルとして保存します。",
   "permissions": [
     "activeTab",
