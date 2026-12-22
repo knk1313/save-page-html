@@ -30,6 +30,8 @@ async function fetchResource(url, as) {
   if (!/^https?:/i.test(url)) throw new Error(`取れない URL: ${url}`);
   const res = await fetch(url, { credentials: "omit", cache: "force-cache" });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+  // ログイン画面などへ転送されると 200 の HTML が返る。画像や CSS として埋め込まず、取れなかったことにする
+  if (/^text\/html\b/i.test(res.headers.get("content-type") || "")) throw new Error(`素材ではなくHTMLが返った: ${url}`);
   if (Number(res.headers.get("content-length")) > MAX_BYTES) throw new Error(`大きすぎる: ${url}`);
   if (as === "text") return await res.text();
 
