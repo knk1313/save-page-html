@@ -140,7 +140,7 @@
       const blob = await (await fetch(url)).blob();
       return as === "text" ? await blob.text() : await blobToDataUrl(blob);
     }
-    const res = await chrome.runtime.sendMessage({ type: "sph:fetch", url, as });
+    const res = await chrome.runtime.sendMessage({ type: "sph:fetch", url, as, charset: document.characterSet });
     if (!res?.ok) throw new Error(res?.error || "取得に失敗");
     return res.value;
   }
