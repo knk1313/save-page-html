@@ -26,7 +26,7 @@
 | CSS（`<link>`、`<style>`、`@import`、JSで足したCSS） | `<style>`に入れる。中の`url()`の画像とフォントはdata: URLにする。文字の範囲（`unicode-range`）ごとに分かれたフォントは、ページで使っている文字の分だけ埋め込み、残りは絶対URLにする |
 | 画像（`<img>`、`srcset`、`style`属性の背景、ファビコン、SVGの`<image>`、動画のポスター） | data: URLにする。`srcset`は、いま表示している1枚にする |
 | `<canvas>` | その時点の絵を画像にする |
-| 入力欄・チェックボックス・選択肢 | いま入っている値を残す（パスワードとファイルの欄は残さない） |
+| 入力欄・チェックボックス・選択肢 | いま入っている値を残す（パスワードとファイルの欄、画面に出ない`type="hidden"`の欄は残さない） |
 | 同じオリジンの`<iframe>` | 中身を`srcdoc`に入れる |
 | Shadow DOM（閉じたものを含む） | `<template shadowrootmode>`で書き出す |
 | `<script>`、`onclick`などの属性、`javascript:`のURL、`preload`などの`<link>` | 外す |

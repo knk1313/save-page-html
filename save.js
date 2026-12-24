@@ -464,6 +464,12 @@
     return el;
   }
 
+  // 値を保存しない入力欄か。hidden は画面に出ないので見た目は変わらず、ログイン中の人にだけ配られる値が
+  // 入っていることがあるため、ファイルを人に渡したときに一緒に渡らないようにする
+  function isUnsavedInput(input) {
+    return ["password", "file", "hidden"].includes((input.type || "").toLowerCase());
+  }
+
   function fixElement(live, el, ctx) {
     const tag = live.localName;
     const later = (promise, apply) => ctx.tasks.push(promise.then(apply));
@@ -486,7 +492,7 @@
       }
       case "input": {
         const type = (live.type || "").toLowerCase();
-        if (type === "password" || type === "file") el.removeAttribute("value");
+        if (isUnsavedInput(live)) el.removeAttribute("value");
         else if (type === "checkbox" || type === "radio") el.toggleAttribute("checked", live.checked);
         else if (type === "image") inlineAttr("src");
         else el.setAttribute("value", live.value);
@@ -628,14 +634,16 @@
     const el = ctx.out.importNode(live, true);
     for (const name of ["shadowrootmode", "shadowroot"]) el.removeAttribute(name);
     removeScriptAttributes(el);
-    escapeTemplateStyles(el.content);
+    cleanTemplate(el.content);
     return el;
   }
 
-  // JS で中身を書いた <style> が </style></template> を含むと、<template> の外へ抜け出せるので、ここでもエスケープする
-  function escapeTemplateStyles(fragment) {
+  // <template> の中身は丸ごと写すので、cloneNode を通らない。JS で中身を書いた <style> が </style></template> を含むと、
+  // <template> の外へ抜け出せるので、ここでもエスケープする。入力欄の値も、ページと同じものを外す
+  function cleanTemplate(fragment) {
     for (const style of fragment.querySelectorAll("style")) style.textContent = escapeStyleText(style.textContent);
-    for (const template of fragment.querySelectorAll("template")) escapeTemplateStyles(template.content);
+    for (const input of fragment.querySelectorAll("input")) if (isUnsavedInput(input)) input.removeAttribute("value");
+    for (const template of fragment.querySelectorAll("template")) cleanTemplate(template.content);
   }
 
   function hasRulesNotInText(sheet, text) {

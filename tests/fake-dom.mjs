@@ -55,6 +55,10 @@ class Element {
   prepend(node) {
     this.childNodes = [node, ...this.childNodes.filter((n) => n !== node)];
   }
+  // 要素の名前だけのセレクターを受ける
+  querySelectorAll(name) {
+    return this.childNodes.flatMap((n) => [...(n.localName === name ? [n] : []), ...(n.querySelectorAll?.(name) ?? [])]);
+  }
   querySelector() {
     return this.childNodes.find((n) => n.localName === "head") ?? null;
   }
@@ -73,6 +77,16 @@ class Element {
   // <template> の中身
   get content() {
     return this;
+  }
+  // <input> の type と value。ページで打ち込んだ値は、属性と別に持つ
+  get type() {
+    return this.getAttribute("type") ?? (this.localName === "input" ? "text" : undefined);
+  }
+  get value() {
+    return this.typed ?? this.getAttribute("value") ?? "";
+  }
+  set value(text) {
+    this.typed = text;
   }
   // 案内の表示とダウンロードのリンクで使うもの
   attachShadow() {
@@ -108,7 +122,12 @@ export async function savePage(page, { resources = {}, requests = [] } = {}) {
       createHTMLDocument: () => ({
         createElement: (name) => new Element(name),
         createTextNode: (data) => new Text(data),
-        importNode: (node) => new Element(node.localName, Object.fromEntries(node.map)),
+        importNode: function copy(node, deep = false) {
+          if (node instanceof Text) return new Text(node.data);
+          const el = new Element(node.localName, Object.fromEntries(node.map));
+          if (deep) el.append(...node.childNodes.map((child) => copy(child, true)));
+          return el;
+        },
       }),
     },
     ...page,
