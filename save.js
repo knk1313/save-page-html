@@ -209,13 +209,84 @@
   const URL_RE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)/gi;
   const IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)|"([^"]*)"|'([^']*)')([^;]*);/gi;
 
-  // CSS の中の url() を data: URL（だめなら絶対 URL）に置き換える
-  function rewriteCssUrls(css, base) {
+  // CSS の中の url() を data: URL（だめなら絶対 URL）に置き換える。
+  // このページで使っていないフォントは、取らずに絶対 URL にする
+  async function rewriteCssUrls(css, base) {
+    const parts = css.split(/(@font-face\s*\{[^{}]*\})/i);
+    const isUnused = (part) => /^@font-face/i.test(part) && !isFontUsed(part);
+    return (await Promise.all(parts.map((part) => replaceCssUrls(part, base, !isUnused(part))))).join("");
+  }
+
+  function replaceCssUrls(css, base, inline) {
     return replaceAsync(css, URL_RE, async (whole, a, b, c) => {
       const url = (a ?? b ?? c ?? "").trim();
       if (!url || url.startsWith("#") || /^(data|about):/i.test(url)) return whole;
-      return `url("${await inlineUrl(url, base)}")`;
+      return `url("${inline ? await inlineUrl(url, base) : absolute(url, base) ?? url}")`;
     });
+  }
+
+  // Google Fonts の日本語のフォントなどは、文字の範囲（unicode-range）ごとに百以上のファイルに分かれている。
+  // その範囲の文字がページにあるか、ブラウザがその範囲のフォントを読み込んでいれば（::before の文字など）使っているとみなす
+  function isFontUsed(fontFace) {
+    const ranges = parseUnicodeRange(fontFace.match(/unicode-range\s*:([^;}]*)/i)?.[1]);
+    if (!ranges) return true;
+    const { chars, loaded } = (usage ??= collectFontUsage());
+    if (loaded.has(String(ranges))) return true;
+    return ranges.some(([from, to]) => {
+      if (to - from > chars.size) return [...chars].some((c) => from <= c && c <= to);
+      for (let c = from; c <= to; c++) if (chars.has(c)) return true;
+      return false;
+    });
+  }
+
+  // 「U+0-FF, U+4??, U+3042」を、[始め, 終わり] の並びにする。順番と重なりはそろえる。読めなければ null
+  function parseUnicodeRange(text) {
+    const ranges = [];
+    for (const item of (text ?? "").split(",")) {
+      const m = item.trim().match(/^U\+([0-9a-f]*)(\?*)(?:-([0-9a-f]+))?$/i);
+      if (!m || !(m[1] + m[2])) return null;
+      const from = parseInt(m[1] + m[2].replaceAll("?", "0"), 16);
+      ranges.push([from, m[3] ? parseInt(m[3], 16) : parseInt(m[1] + m[2].replaceAll("?", "f"), 16)]);
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    return ranges.reduce((out, [from, to]) => {
+      const last = out.at(-1);
+      if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+      else out.push([from, to]);
+      return out;
+    }, []);
+  }
+
+  let usage = null;
+
+  // ページにある文字（Shadow DOM、同じオリジンの iframe、入力欄の値と属性も含む）と、読み込み済みのフォントの範囲を集める
+  function collectFontUsage() {
+    const chars = new Set();
+    const loaded = new Set();
+    const add = (text) => {
+      // text-transform で大文字・小文字が変わることがある
+      for (const t of [text, text.toUpperCase(), text.toLowerCase()]) for (const c of t) chars.add(c.codePointAt(0));
+    };
+    const visit = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return add(node.data);
+      if (["script", "style", "noscript"].includes(node.localName)) return;
+      for (const { value } of node.attributes ?? []) add(value);
+      if (typeof node.value === "string") add(node.value);
+      const shadow = node.localName && shadowRootOf(node);
+      if (shadow) visit(shadow);
+      try {
+        if (node.localName === "iframe" && node.contentDocument) visitDocument(node.contentDocument);
+      } catch (_) {}
+      node.childNodes.forEach(visit);
+    };
+    const visitDocument = (doc) => {
+      visit(doc.documentElement);
+      for (const font of doc.fonts ?? []) {
+        if (font.status !== "unloaded") loaded.add(String(parseUnicodeRange(font.unicodeRange)));
+      }
+    };
+    visitDocument(document);
+    return { chars, loaded };
   }
 
   // CSSOM から読めない CSS（別のオリジンの CSS など）を、文字列のまま処理する

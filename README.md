@@ -23,7 +23,7 @@
 
 | 対象 | 扱い |
 | --- | --- |
-| CSS（`<link>`、`<style>`、`@import`、JSで足したCSS） | `<style>`に入れる。中の`url()`の画像とフォントはdata: URLにする |
+| CSS（`<link>`、`<style>`、`@import`、JSで足したCSS） | `<style>`に入れる。中の`url()`の画像とフォントはdata: URLにする。文字の範囲（`unicode-range`）ごとに分かれたフォントは、ページで使っている文字の分だけ埋め込み、残りは絶対URLにする |
 | 画像（`<img>`、`srcset`、`style`属性の背景、ファビコン、SVGの`<image>`、動画のポスター） | data: URLにする。`srcset`は、いま表示している1枚にする |
 | `<canvas>` | その時点の絵を画像にする |
 | 入力欄・チェックボックス・選択肢 | いま入っている値を残す（パスワードとファイルの欄は残さない） |
@@ -48,7 +48,7 @@ JSを外し、さらに`<head>`の先頭にスクリプトを止めるCSP（`scr
 | `save.js` | DOMとCSSの書き出し、素材の埋め込み、進み具合の表示、保存 |
 | `icons/` | アイコン |
 | `scripts/check.sh` | `manifest.json`の形式とJSの構文の検査、`tests/`のテストの実行 |
-| `tests/` | `sanitize.js`のテスト（Nodeの`node:test`） |
+| `tests/` | テスト（Nodeの`node:test`）。`fake-dom.mjs`は、`save.js`をNodeで動かすための最小のDOM |
 
 ## 権限
 
