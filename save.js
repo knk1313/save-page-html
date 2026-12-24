@@ -333,8 +333,20 @@
     if (adopted) head.append(adopted);
 
     await Promise.all(ctx.tasks);
-    const doctype = doc.doctype ? `<!DOCTYPE ${doc.doctype.name}>\n` : "";
-    return doctype + root.outerHTML;
+    return doctypeToHtml(doc.doctype) + root.outerHTML;
+  }
+
+  // 古い書き方の doctype（HTML 4.01 など）のページは、互換モードで表示され、文字の大きさや余白が変わる。
+  // 名前だけにすると標準モードになって見た目が変わるので、識別子も残す
+  function doctypeToHtml(doctype) {
+    if (!doctype) return "";
+    const { name, publicId, systemId } = doctype;
+    let ids = "";
+    if (publicId) ids = ` PUBLIC "${publicId}"${systemId ? ` "${systemId}"` : ""}`;
+    else if (systemId) ids = ` SYSTEM "${systemId}"`;
+    // ページの JS が作った doctype の識別子には何でも入る。CSP より前で HTML を書かれないよう、そのときは名前だけにする
+    if (/["<>]/.test((publicId || "") + (systemId || ""))) ids = "";
+    return `<!DOCTYPE ${name}${ids}>\n`;
   }
 
   function cloneNode(live, ctx) {

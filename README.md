@@ -48,7 +48,7 @@ JSを外し、さらに`<head>`の先頭にスクリプトを止めるCSP（`scr
 | `save.js` | DOMとCSSの書き出し、素材の埋め込み、進み具合の表示、保存 |
 | `icons/` | アイコン |
 | `scripts/check.sh` | `manifest.json`の形式とJSの構文の検査、`tests/`のテストの実行 |
-| `tests/` | `sanitize.js`のテスト（Nodeの`node:test`） |
+| `tests/` | テスト（Nodeの`node:test`）。`fake-dom.mjs`は、`save.js`をNodeで動かすための最小のDOM |
 
 ## 権限
 
