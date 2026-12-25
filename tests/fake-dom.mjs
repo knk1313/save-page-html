@@ -107,9 +107,9 @@ export function h(name, attributes, ...children) {
 /**
  * ページを save.js で保存し、保存したファイルの文字列を返す。
  * page は document の一部（documentElement、doctype など）、resources は URL → 素材の中身。
- * requests には、取りにいった URL が入る
+ * requests には、取りにいった URL が入る。globals は、差し替えるグローバル（window など）
  */
-export async function savePage(page, { resources = {}, requests = [] } = {}) {
+export async function savePage(page, { resources = {}, requests = [], globals = {} } = {}) {
   let saved;
   const url = page.URL ?? "https://example.com/dir/page.html";
   const document = {
@@ -156,8 +156,9 @@ export async function savePage(page, { resources = {}, requests = [] } = {}) {
         },
       },
     },
+    ...globals,
   };
-  document.documentElement.scrollHeight = 100;
+  document.documentElement.scrollHeight ??= 100;
   const setOwner = (node) => {
     node.ownerDocument ??= document;
     node.childNodes?.forEach(setOwner);

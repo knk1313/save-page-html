@@ -709,7 +709,9 @@
 
   // ---------------------------------------------------------------- 保存
 
-  // スクロールしないと読み込まれない画像を読ませるため、一度下までスクロールして元の位置に戻す
+  // スクロールしないと読み込まれない画像を読ませるため、一度下までスクロールして元の位置に戻す。
+  // ページが scroll-behavior: smooth を指定していると、動かしている途中で次に進んでしまうので、
+  // スクロールには必ず behavior: "instant" を付ける
   function preScroll() {
     const startX = window.scrollX;
     const startY = window.scrollY;
@@ -718,11 +720,11 @@
       const step = () => {
         const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
         if (bottom || Date.now() - start > 10000) {
-          window.scrollTo(startX, startY);
+          window.scrollTo({ left: startX, top: startY, behavior: "instant" });
           setTimeout(resolve, 300);
           return;
         }
-        window.scrollBy(0, window.innerHeight);
+        window.scrollBy({ top: window.innerHeight, behavior: "instant" });
         setTimeout(step, 150);
       };
       step();
