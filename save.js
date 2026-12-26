@@ -206,19 +206,27 @@
 
   // ---------------------------------------------------------------- CSS
 
-  const URL_RE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)/gi;
-  const IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)|"([^"]*)"|'([^']*)')([^;]*);/gi;
+  // CSS の中の、読み飛ばすもの（コメントと文字列）、url()、@import。コメントの中の url() と @import は、
+  // 使われていない CSS なので取りにいかない。@import の中身をコメントの中に入れると、中身にある */ で
+  // コメントが終わり、後ろの規則まで壊れる。文字列と url() は、中の /* をコメントの始まりと読まないように見分ける
+  const COMMENT = String.raw`/\*[\s\S]*?(?:\*/|$)`;
+  const STRING = String.raw`"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'`;
+  const URL_TOKEN = String.raw`url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)`;
+  const URL_RE = new RegExp(`${COMMENT}|${URL_TOKEN}|(@font-face\\s*\\{[^{}]*\\})|${STRING}`, "gi");
+  // ミニファイした CSS は @import"a.css" のように空白がない。ファイルの終わりでは「;」を省ける
+  const IMPORT_RE = new RegExp(
+    `${COMMENT}|(@import)\\s*(?:${URL_TOKEN}|"([^"]*)"|'([^']*)')([^;{}]*)(?:;|$)|${URL_TOKEN}|${STRING}`,
+    "gi",
+  );
 
   // CSS の中の url() を data: URL（だめなら絶対 URL）に置き換える。
   // このページで使っていないフォントは、取らずに絶対 URL にする
-  async function rewriteCssUrls(css, base) {
-    const parts = css.split(/(@font-face\s*\{[^{}]*\})/i);
-    const isUnused = (part) => /^@font-face/i.test(part) && !isFontUsed(part);
-    return (await Promise.all(parts.map((part) => replaceCssUrls(part, base, !isUnused(part))))).join("");
-  }
-
-  function replaceCssUrls(css, base, inline) {
-    return replaceAsync(css, URL_RE, async (whole, a, b, c) => {
+  function rewriteCssUrls(css, base, inline = true) {
+    return replaceAsync(css, URL_RE, async (whole, a, b, c, fontFace) => {
+      if (fontFace) {
+        const inner = await rewriteCssUrls(fontFace.slice("@font-face".length), base, isFontUsed(fontFace));
+        return `@font-face${inner}`;
+      }
       const url = (a ?? b ?? c ?? "").trim();
       if (!url || url.startsWith("#") || /^(data|about):/i.test(url)) return whole;
       return `url("${inline ? await inlineUrl(url, base) : absolute(url, base) ?? url}")`;
@@ -291,7 +299,8 @@
 
   // CSSOM から読めない CSS（別のオリジンの CSS など）を、文字列のまま処理する
   async function processCssText(css, base, depth = 0) {
-    css = await replaceAsync(css, IMPORT_RE, async (whole, a, b, c, d, e, condition) => {
+    css = await replaceAsync(css, IMPORT_RE, async (whole, atImport, a, b, c, d, e, condition) => {
+      if (!atImport) return whole;
       const url = absolute((a ?? b ?? c ?? d ?? e ?? "").trim(), base);
       if (!url || depth >= MAX_IMPORT_DEPTH) return "";
       const text = await fetchResource(url, "text");
