@@ -479,6 +479,21 @@
     return ["password", "file", "hidden"].includes((input.type || "").toLowerCase());
   }
 
+  // 目次や脚注のような、同じページの中へのリンクなら、# から後ろを返す。絶対 URL にすると、保存したファイルの中で
+  // 動かず、元のサイトへ移ってしまう。行き先がこのページにないもの（JS が読む #/settings など）と、iframe の中のものは null
+  function inPageHash(live, ctx) {
+    if (live.ownerDocument !== document) return null;
+    const url = live.hasAttribute("href") ? absolute(live.getAttribute("href"), ctx.base) : null;
+    const [page, id] = url?.split(/#(.*)/s) ?? [];
+    if (id == null || page !== document.URL.split("#")[0]) return null;
+    const names = [id];
+    try {
+      names.push(decodeURIComponent(id));
+    } catch (_) {}
+    const found = names.some((n) => document.getElementById(n) || document.getElementsByName(n)[0]?.localName === "a");
+    return id === "" || id.toLowerCase() === "top" || found ? `#${id}` : null;
+  }
+
   function fixElement(live, el, ctx) {
     const tag = live.localName;
     const later = (promise, apply) => ctx.tasks.push(promise.then(apply));
@@ -514,9 +529,12 @@
         el.toggleAttribute("selected", live.selected);
         break;
       case "a":
-      case "area":
+      case "area": {
         absAttr("href");
+        const hash = inPageHash(live, ctx);
+        if (hash) el.setAttribute("href", hash);
         break;
+      }
       case "form":
         absAttr("action");
         break;
