@@ -188,7 +188,10 @@
   async function inlineUrl(url, base) {
     const abs = absolute(url, base);
     if (!abs || !canInline(abs)) return abs || url;
-    return (await fetchResource(abs, "data")) ?? abs;
+    const file = abs.split("#")[0];
+    const data = await fetchResource(file, "data");
+    // 絵を重ねた SVG（icons.svg#home など）は、# の後ろで見せる絵を選ぶ。なくすと、何も出ないか、別の絵が出る
+    return /^data:image\/svg\+xml/i.test(data) ? data + abs.slice(file.length) : (data ?? abs);
   }
 
   async function replaceAsync(text, re, fn) {
