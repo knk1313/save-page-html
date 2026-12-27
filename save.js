@@ -391,6 +391,7 @@
   const DROP_TAGS = new Set(["script", "noscript", "base", TOAST_TAG]);
   const DROP_LINK_RELS = ["preload", "prefetch", "modulepreload", "preconnect", "dns-prefetch", "prerender", "manifest"];
   const XLINK = "http://www.w3.org/1999/xlink";
+  const SVG = "http://www.w3.org/2000/svg";
 
   // doc を1つの HTML の文字列にする
   async function serializeDocument(doc) {
@@ -575,7 +576,7 @@
           later(inlineUrl(live.getAttributeNS(XLINK, "href"), ctx.base), (v) => el.setAttributeNS(XLINK, "xlink:href", v));
         }
         break;
-      case "use": // SVG の <use>。別ファイルを指すものは絶対 URL にする
+      case "use": // SVG の <use>。別ファイルを指すものは絶対 URL にし、読めたら、その図形を写して指し直す
         for (const [ns, name] of [[null, "href"], [XLINK, "xlink:href"]]) {
           const v = ns ? live.getAttributeNS(ns, "href") : live.getAttribute(name);
           if (v && !v.startsWith("#")) {
@@ -583,6 +584,12 @@
             ns ? el.setAttributeNS(ns, name, abs) : el.setAttribute(name, abs);
           }
         }
+        later(copyUseTarget(live.getAttribute("href") ?? live.getAttributeNS(XLINK, "href"), ctx), (defs) => {
+          if (!defs) return;
+          el.before(defs);
+          el.removeAttributeNS(XLINK, "href");
+          el.setAttribute("href", `#${defs.firstChild.getAttribute("id")}`);
+        });
         break;
     }
 
@@ -592,6 +599,53 @@
     if (style && /url\(/i.test(style)) {
       later(rewriteCssUrls(style, ctx.base), (v) => el.setAttribute("style", v));
     }
+  }
+
+  let useCount = 0;
+
+  // <use href="icons.svg#home"> が指す図形を、<defs> に写して返す。別ファイルを指さないものと、読めないものは null。
+  // <use> は同じオリジンのファイルしか読めず、data: URL も使えないので、保存したファイルからは元の図形が見えない
+  async function copyUseTarget(href, ctx) {
+    const [file, hash] = (href && !href.startsWith("#") && absolute(href, ctx.base)?.split(/#(.*)/s)) || [];
+    if (!hash || !canInline(file)) return null;
+    const text = await fetchResource(file, "text");
+    if (text == null) return null;
+    const svg = new DOMParser().parseFromString(text, "image/svg+xml");
+    let target = svg.getElementById(hash);
+    try {
+      target ??= svg.getElementById(decodeURIComponent(hash));
+    } catch (_) {}
+    const canCopy = (el) => el?.namespaceURI === SVG && !["script", "style"].includes(el.localName);
+    if (!canCopy(target)) return null;
+
+    const defs = ctx.out.createElementNS(SVG, "defs");
+    // ページの id と重ならないように、写した図形の id に印を付ける
+    const prefix = `save-page-html-${++useCount}-`;
+    // 図形が使うほかの図形（グラデーションなど）も、見つけるたびに足して写す
+    const sources = new Set([target]);
+    const refer = (id) => {
+      const el = svg.getElementById(id);
+      if (canCopy(el) && ![...sources].some((s) => s.contains(el))) sources.add(el);
+      return `#${prefix}${id}`;
+    };
+    for (const source of sources) {
+      const copy = ctx.out.importNode(source, true);
+      for (const el of [copy, ...copy.querySelectorAll("*")]) {
+        // <style> はページのほかの所にも効いてしまうので、写さない
+        if (!canCopy(el)) {
+          el.remove();
+          continue;
+        }
+        for (const { name, value } of [...el.attributes]) {
+          if (name === "id") el.setAttribute(name, prefix + value);
+          else if (/^(xlink:)?href$/.test(name)) el.setAttribute(name, value.startsWith("#") ? refer(value.slice(1)) : (absolute(value, file) ?? value));
+          else if (value.includes("url(")) el.setAttribute(name, value.replace(/url\(\s*["']?#([^"')]+)["']?\s*\)/g, (_, id) => `url(${refer(id)})`));
+        }
+        removeScriptAttributes(el);
+      }
+      defs.append(copy);
+    }
+    return defs;
   }
 
   function cloneLink(live, ctx) {
