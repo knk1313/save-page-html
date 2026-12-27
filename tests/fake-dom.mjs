@@ -19,6 +19,7 @@ class Element {
   nodeType = 1;
   childNodes = [];
   shadowRoot = null;
+  namespaceURI = null;
   style = {};
   dataset = {};
   constructor(name, attributes = {}) {
@@ -37,8 +38,18 @@ class Element {
   hasAttribute(name) {
     return this.map.has(name);
   }
-  hasAttributeNS() {
-    return false;
+  // 名前空間つきの属性は、xlink: のものだけを扱う
+  getAttributeNS(_, name) {
+    return this.getAttribute(`xlink:${name}`);
+  }
+  setAttributeNS(_, name, value) {
+    this.setAttribute(name, value);
+  }
+  hasAttributeNS(_, name) {
+    return this.hasAttribute(`xlink:${name}`);
+  }
+  removeAttributeNS(_, name) {
+    this.removeAttribute(`xlink:${name}`);
   }
   removeAttribute(name) {
     this.map.delete(name);
@@ -48,6 +59,16 @@ class Element {
   }
   append(...nodes) {
     this.childNodes.push(...nodes);
+    for (const node of nodes) node.parent = this;
+  }
+  before(node) {
+    this.parent.childNodes.splice(this.parent.childNodes.indexOf(this), 0, node);
+  }
+  contains(node) {
+    return node === this || this.childNodes.some((n) => n.contains?.(node));
+  }
+  get firstChild() {
+    return this.childNodes[0] ?? null;
   }
   appendChild(node) {
     this.append(node);
@@ -55,9 +76,9 @@ class Element {
   prepend(node) {
     this.childNodes = [node, ...this.childNodes.filter((n) => n !== node)];
   }
-  // 要素の名前だけのセレクターを受ける
+  // 要素の名前だけのセレクターと「*」を受ける
   querySelectorAll(name) {
-    return this.childNodes.flatMap((n) => [...(n.localName === name ? [n] : []), ...(n.querySelectorAll?.(name) ?? [])]);
+    return this.childNodes.flatMap((n) => [...(n.localName && (name === "*" || n.localName === name) ? [n] : []), ...(n.querySelectorAll?.(name) ?? [])]);
   }
   querySelector() {
     return this.childNodes.find((n) => n.localName === "head") ?? null;
@@ -93,7 +114,9 @@ class Element {
     const part = () => ({ dataset: {}, addEventListener() {} });
     return { querySelector: part };
   }
-  remove() {}
+  remove() {
+    if (this.parent) this.parent.childNodes = this.parent.childNodes.filter((n) => n !== this);
+  }
   click() {}
 }
 
@@ -121,10 +144,11 @@ export async function savePage(page, { resources = {}, requests = [], globals = 
     implementation: {
       createHTMLDocument: () => ({
         createElement: (name) => new Element(name),
+        createElementNS: (namespaceURI, name) => Object.assign(new Element(name), { namespaceURI }),
         createTextNode: (data) => new Text(data),
         importNode: function copy(node, deep = false) {
           if (node instanceof Text) return new Text(node.data);
-          const el = new Element(node.localName, Object.fromEntries(node.map));
+          const el = Object.assign(new Element(node.localName, Object.fromEntries(node.map)), { namespaceURI: node.namespaceURI });
           if (deep) el.append(...node.childNodes.map((child) => copy(child, true)));
           return el;
         },
