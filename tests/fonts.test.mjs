@@ -52,3 +52,37 @@ test("CSS で足した文字のように、ページの文字にはなくても�
 test("範囲を読めないフォントは、これまでどおり取る", async () => {
   assert.deepEqual((await save({ css: face("odd", "var(--range)") })).names, ["odd"]);
 });
+
+/** Font Awesome のように、同じフォントを形式ごとに並べた @font-face */
+const FORMATS = `@font-face { font-family: "Icons"; src: url("i.eot"); src: url("i.eot?#iefix") format("embedded-opentype"),
+  url("i.woff2") format("woff2"), url("i.woff") format("woff"), url("i.ttf") format("truetype"), url("i.svg#i") format("svg"); }`;
+const fontsOf = async (css, resources) => {
+  const requests = [];
+  const html = await savePage({ documentElement: h("html", {}, h("head", {}, h("style", {}, css)), h("body", {})), fonts: [] }, { requests, resources });
+  return { html, files: requests.map((url) => url.split("/").pop()) };
+};
+
+test("同じフォントが形式ごとに並んでいたら、ブラウザが使う1つだけを埋め込み、残りは URL のままにする", async () => {
+  const { html, files } = await fontsOf(FORMATS, { "https://example.com/dir/i.woff2": "data:font/woff2;base64,AA" });
+  assert.deepEqual(files, ["i.woff2"]);
+  assert.match(html, /url\("data:font\/woff2;base64,AA"\) format\("woff2"\), url\("https:\/\/example\.com\/dir\/i\.woff"\) format\("woff"\)/);
+  assert.match(html, /url\("https:\/\/example\.com\/dir\/i\.svg#i"\) format\("svg"\); }/);
+});
+
+test("使うはずの形式を取れなければ、次の形式を埋め込む", async () => {
+  const { html, files } = await fontsOf(FORMATS, { "https://example.com/dir/i.woff": "data:font/woff;base64,BB" });
+  assert.deepEqual(files, ["i.woff2", "i.woff"]);
+  assert.match(html, /url\("data:font\/woff;base64,BB"\) format\("woff"\)/);
+});
+
+test("先に data: URL で書かれた形式があれば、ほかの形式を取りにいかない", async () => {
+  const css = `@font-face { src: local("I"), url(data:font/woff2;base64,CC) format("woff2"), url(i.woff) format("woff"); }`;
+  const { html, files } = await fontsOf(css);
+  assert.deepEqual(files, []);
+  assert.match(html, /local\("I"\), url\("data:font\/woff2;base64,CC"\) format\("woff2"\), url\("https:\/\/example\.com\/dir\/i\.woff"\)/);
+});
+
+test("形式の書いていないフォントも、先に書かれた1つを埋め込む", async () => {
+  const { files } = await fontsOf("@font-face { src: /* url(old.ttf) */ url('a.otf'), url(b.ttf) }", { "https://example.com/dir/a.otf": "data:font/otf;base64,DD" });
+  assert.deepEqual(files, ["a.otf"]);
+});

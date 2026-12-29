@@ -23,7 +23,7 @@
 
 | 対象 | 扱い |
 | --- | --- |
-| CSS（`<link>`、`<style>`、`@import`、JSで足したCSS） | `<style>`に入れる。中の`url()`の画像とフォントはdata: URLにする。文字の範囲（`unicode-range`）ごとに分かれたフォントは、ページで使っている文字の分だけ埋め込み、残りは絶対URLにする |
+| CSS（`<link>`、`<style>`、`@import`、JSで足したCSS） | `<style>`に入れる。中の`url()`の画像とフォントはdata: URLにする。文字の範囲（`unicode-range`）ごとに分かれたフォントは、ページで使っている文字の分だけ埋め込み、残りは絶対URLにする。形式（woff2・woff・ttfなど）ごとに並んだフォントも、ブラウザが使う1つだけを埋め込む |
 | 画像（`<img>`、`srcset`、`style`属性の背景、ファビコン、SVGの`<image>`、動画のポスター） | data: URLにする。`srcset`は、いま表示している1枚にする |
 | 別のファイルのアイコン（SVGの`<use href="icons.svg#home">`） | 使っている図形だけを写す |
 | `<canvas>` | その時点の絵を画像にする |
