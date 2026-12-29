@@ -222,18 +222,47 @@
     "gi",
   );
 
+  // @font-face の中の「src:」と、url() とその後ろの format()。形式は、Chrome が読めるものだけを使う
+  const FONT_URL_RE = new RegExp(`^${URL_TOKEN}`, "i");
+  const FONT_SRC_RE = new RegExp(
+    `${COMMENT}|(\\bsrc\\s*:)|${URL_TOKEN}(?:\\s*format\\(\\s*["']?([^"')]*)["']?\\s*\\))?|${STRING}`,
+    "gi",
+  );
+  const FONT_FORMAT_RE = /^(woff2?|truetype|opentype|collection)(-variations)?$/i;
+
   // CSS の中の url() を data: URL（だめなら絶対 URL）に置き換える。
   // このページで使っていないフォントは、取らずに絶対 URL にする
   function rewriteCssUrls(css, base, inline = true) {
     return replaceAsync(css, URL_RE, async (whole, a, b, c, fontFace) => {
       if (fontFace) {
-        const inner = await rewriteCssUrls(fontFace.slice("@font-face".length), base, isFontUsed(fontFace));
-        return `@font-face${inner}`;
+        // 頭の @font-face を外して渡す（付けたままだと、もう一度ここに来て終わらない）
+        const inner = fontFace.slice("@font-face".length);
+        return `@font-face${isFontUsed(fontFace) ? await inlineFont(inner, base) : await rewriteCssUrls(inner, base, false)}`;
       }
       const url = (a ?? b ?? c ?? "").trim();
       if (!url || url.startsWith("#") || /^(data|about):/i.test(url)) return whole;
       return `url("${inline ? await inlineUrl(url, base) : absolute(url, base) ?? url}")`;
     });
+  }
+
+  // @font-face の src には、同じフォントが形式ごとに並ぶことが多い（Font Awesome は woff2・woff・ttf・svg など）。
+  // ブラウザは、読める形式のうち先に書かれた1つだけを使うので、それだけを埋め込み、残りは絶対 URL にする
+  async function inlineFont(fontFace, base) {
+    let candidates = [];
+    for (const m of fontFace.matchAll(FONT_SRC_RE)) {
+      const [whole, src, a, b, c, format] = m;
+      if (src) candidates = []; // src が2つあるときは、後のほうが使われる（前のほうは古い IE 向け）
+      const url = (a ?? b ?? c ?? "").trim();
+      if (url && (format == null || FONT_FORMAT_RE.test(format.trim()))) candidates.push({ url, start: m.index, whole });
+    }
+    for (const { url, start, whole } of candidates) {
+      const value = /^data:/i.test(url) ? url : await inlineUrl(url, base);
+      if (!/^data:/i.test(value)) continue; // 取れなければ、次の形式を使う
+      const [before, after] = [fontFace.slice(0, start), fontFace.slice(start + whole.length)];
+      const format = whole.replace(FONT_URL_RE, "");
+      return `${await rewriteCssUrls(before, base, false)}url("${value}")${format}${await rewriteCssUrls(after, base, false)}`;
+    }
+    return rewriteCssUrls(fontFace, base, false);
   }
 
   // Google Fonts の日本語のフォントなどは、文字の範囲（unicode-range）ごとに百以上のファイルに分かれている。
